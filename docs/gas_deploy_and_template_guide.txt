@@ -12,7 +12,7 @@ Google Apps Script（GAS）を設定・Webアプリとして公開（デプロ�
 1. Apps Script エディタを開く
 ------------------------------------------------------------------------
 (1) 先に作成したGoogleスプレッドシートを開きます。
-    （4つのシート：Players / DailyRecords / GameDetails / Settings
+    （5つのシート：Players / Sessions / DailyRecords / GameDetails / Settings
       が作成済みであることを確認してください）
 
 (2) スプレッドシート上部のメニューから
@@ -33,10 +33,11 @@ Google Apps Script（GAS）を設定・Webアプリとして公開（デプロ�
     の間のコードをすべてコピーし、「コード.gs」に貼り付けます。
 
 ===== ここからコピー =====
-const API_VERSION = '1.0';
+const API_VERSION = '1.1';
 
 const SHEET_NAMES = {
   PLAYERS: 'Players',
+  SESSIONS: 'Sessions',
   DAILY_RECORDS: 'DailyRecords',
   GAME_DETAILS: 'GameDetails',
   SETTINGS: 'Settings',
@@ -79,6 +80,7 @@ function doPost(e) {
         status: 'ok',
         apiVersion: API_VERSION,
         players: data.players,
+        sessions: data.sessions,
         daily_records: data.daily_records,
         game_details: data.game_details,
         settings: data.settings,
@@ -200,10 +202,28 @@ function appendRowsFormatted_(sheet, rows, textColIndexes1Based) {
   sheet.getRange(startRow, 1, numRows, numCols).setValues(rows);
 }
 
+function parseParticipantIdsCell_(val) {
+  if (Array.isArray(val)) {
+    return val.map((v) => String(v || '').trim()).filter(Boolean);
+  }
+  const str = String(val === null || val === undefined ? '' : val).trim();
+  if (!str) return [];
+  try {
+    const parsed = JSON.parse(str);
+    if (Array.isArray(parsed)) {
+      return parsed.map((v) => String(v || '').trim()).filter(Boolean);
+    }
+  } catch (e) {
+    // Ignore parse error
+  }
+  return [];
+}
+
 function getInitialData_(ss) {
   const tz = ss.getSpreadsheetTimeZone();
 
   const playersSheet = getSheetOrThrow_(ss, SHEET_NAMES.PLAYERS);
+  const sessionsSheet = getSheetOrThrow_(ss, SHEET_NAMES.SESSIONS);
   const dailySheet = getSheetOrThrow_(ss, SHEET_NAMES.DAILY_RECORDS);
   const detailsSheet = getSheetOrThrow_(ss, SHEET_NAMES.GAME_DETAILS);
   const settingsSheet = getSheetOrThrow_(ss, SHEET_NAMES.SETTINGS);
@@ -217,6 +237,15 @@ function getInitialData_(ss) {
       created_at: formatDateTimeCell_(r[3], tz),
     }));
 
+  const sessions = getDataRows_(sessionsSheet)
+    .filter((r) => String(r[0] || '').trim() !== '')
+    .map((r) => ({
+      session_id: String(r[0]),
+      date: formatDateCell_(r[1], tz),
+      participant_ids: parseParticipantIdsCell_(r[2]),
+      rule_snapshot: String(r[3] || ''),
+    }));
+
   const daily_records = getDataRows_(dailySheet)
     .filter((r) => String(r[0] || '').trim() !== '')
     .map((r) => ({
@@ -228,7 +257,6 @@ function getInitialData_(ss) {
       chip_diff: Number(r[5]) || 0,
       chip_point: Number(r[6]) || 0,
       total_point: Number(r[7]) || 0,
-      rule_snapshot: String(r[8] || ''),
     }));
 
   const game_details = getDataRows_(detailsSheet)
@@ -279,7 +307,7 @@ function getInitialData_(ss) {
     settings.push(settingsMap[k]);
   });
 
-  return { players, daily_records, game_details, settings };
+  return { players, sessions, daily_records, game_details, settings };
 }
 
 function saveSettings_(ss, incomingSettings) {
@@ -439,11 +467,33 @@ function deleteRowsBySessionId_(sheet, sessionId) {
   }
 }
 
-function writeSessionRows_(dailySheet, detailsSheet, payload) {
+function writeSessionRows_(sessionsSheet, dailySheet, detailsSheet, payload) {
+  const sessionObj = payload.session || {};
+  const sessionId = String(sessionObj.session_id || payload.session_id || '').trim();
   const dailyRecords = (payload.daily_records || []).filter(
     (r) => !(Number(r.game_count) === 0 && Number(r.chip_diff) === 0)
   );
   const gameDetails = payload.game_details || [];
+
+  const sessionDate = String(
+    sessionObj.date ||
+      (dailyRecords[0] && dailyRecords[0].date) ||
+      (gameDetails[0] && gameDetails[0].date) ||
+      ''
+  );
+  const participantIds = Array.isArray(sessionObj.participant_ids)
+    ? sessionObj.participant_ids.map((v) => String(v || '').trim()).filter(Boolean)
+    : [];
+  const ruleSnapshot = String(sessionObj.rule_snapshot || '');
+
+  const sessionValues = [
+    [
+      sessionId,
+      sessionDate,
+      JSON.stringify(participantIds),
+      ruleSnapshot,
+    ],
+  ];
 
   const dailyValues = dailyRecords.map((r) => [
     String(r.session_id || ''),
@@ -454,7 +504,6 @@ function writeSessionRows_(dailySheet, detailsSheet, payload) {
     Number(r.chip_diff) || 0,
     Number(r.chip_point) || 0,
     Number(r.total_point) || 0,
-    String(r.rule_snapshot || ''),
   ]);
 
   const detailValues = gameDetails.map((g) => [
@@ -472,8 +521,9 @@ function writeSessionRows_(dailySheet, detailsSheet, payload) {
     Number(g.final_point) || 0,
   ]);
 
-  // 日付・ID・名前・rule_snapshot は文字列書式（@）で保存
-  appendRowsFormatted_(dailySheet, dailyValues, [1, 2, 3, 4, 9]);
+  // ID・日付・参加者配列・rule_snapshot 等は文字列書式（@）で保存
+  appendRowsFormatted_(sessionsSheet, sessionValues, [1, 2, 3, 4]);
+  appendRowsFormatted_(dailySheet, dailyValues, [1, 2, 3, 4]);
   appendRowsFormatted_(detailsSheet, detailValues, [1, 2, 4, 5, 6]);
 }
 
@@ -482,17 +532,19 @@ function saveSession_(ss, payload) {
   if (!sessionId) {
     throw new Error('session_id が指定されていません。');
   }
+  const sessionsSheet = getSheetOrThrow_(ss, SHEET_NAMES.SESSIONS);
   const dailySheet = getSheetOrThrow_(ss, SHEET_NAMES.DAILY_RECORDS);
   const detailsSheet = getSheetOrThrow_(ss, SHEET_NAMES.GAME_DETAILS);
 
   if (
+    sessionExists_(sessionsSheet, sessionId) ||
     sessionExists_(dailySheet, sessionId) ||
     sessionExists_(detailsSheet, sessionId)
   ) {
     return true; // 重複送信時はスキップ
   }
 
-  writeSessionRows_(dailySheet, detailsSheet, payload);
+  writeSessionRows_(sessionsSheet, dailySheet, detailsSheet, payload);
   return false;
 }
 
@@ -501,12 +553,14 @@ function updateSession_(ss, payload) {
   if (!sessionId) {
     throw new Error('session_id が指定されていません。');
   }
+  const sessionsSheet = getSheetOrThrow_(ss, SHEET_NAMES.SESSIONS);
   const dailySheet = getSheetOrThrow_(ss, SHEET_NAMES.DAILY_RECORDS);
   const detailsSheet = getSheetOrThrow_(ss, SHEET_NAMES.GAME_DETAILS);
 
+  deleteRowsBySessionId_(sessionsSheet, sessionId);
   deleteRowsBySessionId_(dailySheet, sessionId);
   deleteRowsBySessionId_(detailsSheet, sessionId);
-  writeSessionRows_(dailySheet, detailsSheet, payload);
+  writeSessionRows_(sessionsSheet, dailySheet, detailsSheet, payload);
 }
 
 function deleteSession_(ss, sessionId) {
@@ -514,9 +568,11 @@ function deleteSession_(ss, sessionId) {
   if (!target) {
     throw new Error('session_id が指定されていません。');
   }
+  const sessionsSheet = getSheetOrThrow_(ss, SHEET_NAMES.SESSIONS);
   const dailySheet = getSheetOrThrow_(ss, SHEET_NAMES.DAILY_RECORDS);
   const detailsSheet = getSheetOrThrow_(ss, SHEET_NAMES.GAME_DETAILS);
 
+  deleteRowsBySessionId_(sessionsSheet, target);
   deleteRowsBySessionId_(dailySheet, target);
   deleteRowsBySessionId_(detailsSheet, target);
 }
@@ -535,7 +591,7 @@ function deleteSession_(ss, sessionId) {
     「ウェブアプリ」を選択します。
 
 (3) 各項目を以下のように設定します（★重要）。
-    ・説明　　　　　　　：v1.0 初回デプロイ（任意）
+    ・説明　　　　　　　：v1.1 初回デプロイ（任意）
     ・次のユーザーとして実行：自分
     ・アクセスできるユーザー：全員
       ※「全員（Googleアカウント保有者のみ）」や「自分のみ」にすると、
@@ -565,7 +621,7 @@ function deleteSession_(ss, sessionId) {
     GAS WebアプリURL（末尾 /exec）を貼り付けます。
 
 (2) 「接続テスト」ボタンを押し、
-    「接続テスト成功（APIバージョン: v1.0）」が表示されることを確認します。
+    「接続テスト成功（APIバージョン: v1.1）」が表示されることを確認します。
 
 (3) 「保存して開始」をクリックすると、スプレッドシートのデータが
     読み込まれ、利用を開始できます。
@@ -606,7 +662,7 @@ function deleteSession_(ss, sessionId) {
 
 ■ 6-1. 配布前のクリーンアップ
   ・テスト接続や動作確認を行った場合は、テンプレート用の
-    「Players」「DailyRecords」「GameDetails」の2行目以降を削除し、
+    「Players」「Sessions」「DailyRecords」「GameDetails」の2行目以降を削除し、
     1行目（ヘッダー）のみの状態に戻してください。
   ・「Settings」シートには1行目（ヘッダー）と2〜13行目（初期値12行）
     が入ったままにしてください。

@@ -7,6 +7,7 @@ import {
   PointsPatternKey,
   RuleConfig,
   SessionDraft,
+  SessionRecord,
   SettingRow,
   UMA_PATTERNS,
   UmaPatternKey,
@@ -396,12 +397,20 @@ export function buildSessionSavePayload(
   players: Player[]
 ): {
   session_id: string;
+  session: SessionRecord;
   daily_records: DailyRecord[];
   game_details: GameDetail[];
 } {
   const playerMap = new Map(players.map((p) => [p.player_id, p]));
   const ruleSnapshotJson = JSON.stringify(draft.rule_snapshot);
   const useChip = draft.rule_snapshot.use_chip === 'true';
+
+  const session: SessionRecord = {
+    session_id: draft.session_id,
+    date: draft.date,
+    participant_ids: [...draft.participant_ids],
+    rule_snapshot: ruleSnapshotJson,
+  };
 
   const gameDetails: GameDetail[] = [];
   const gameCountMap = new Map<string, number>();
@@ -436,7 +445,7 @@ export function buildSessionSavePayload(
   for (const pid of draft.participant_ids) {
     const game_count = gameCountMap.get(pid) ?? 0;
     const chip_diff = useChip ? normalizeZero(draft.chips[pid] ?? 0) : 0;
-    // Exclude 0-game and 0-chip participants per spec 3.1-2 / 3.2
+    // Exclude 0-game and 0-chip participants per spec 3.1-3 / 3.2
     if (game_count === 0 && chip_diff === 0) {
       continue;
     }
@@ -454,12 +463,12 @@ export function buildSessionSavePayload(
       chip_diff,
       chip_point,
       total_point,
-      rule_snapshot: ruleSnapshotJson,
     });
   }
 
   return {
     session_id: draft.session_id,
+    session,
     daily_records: dailyRecords,
     game_details: gameDetails,
   };

@@ -34,6 +34,7 @@ import {
   Player,
   RuleConfig,
   SessionDraft,
+  SessionRecord,
   StorageMode,
 } from './types/mahjong';
 import {
@@ -48,6 +49,7 @@ export default function App() {
   const [gasUrl, setGasUrlState] = useState<string>('');
 
   const [players, setPlayers] = useState<Player[]>([]);
+  const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [dailyRecords, setDailyRecords] = useState<DailyRecord[]>([]);
   const [gameDetails, setGameDetails] = useState<GameDetail[]>([]);
   const [rules, setRules] = useState<RuleConfig>(DEFAULT_RULE_CONFIG);
@@ -64,6 +66,7 @@ export default function App() {
       try {
         const data = await fetchInitialData(mode, url);
         setPlayers(data.players);
+        setSessions(data.sessions);
         setDailyRecords(data.daily_records);
         setGameDetails(data.game_details);
         setRules(parseSettingsRowsToRuleConfig(data.settings));
@@ -174,6 +177,7 @@ export default function App() {
     }
     const refreshed = await fetchInitialData(storageMode, gasUrl);
     setPlayers(refreshed.players);
+    setSessions(refreshed.sessions);
     setDailyRecords(refreshed.daily_records);
     setGameDetails(refreshed.game_details);
     setRules(parseSettingsRowsToRuleConfig(refreshed.settings));
@@ -218,6 +222,7 @@ export default function App() {
     clearEditSessionDraft();
     const refreshed = await fetchInitialData(storageMode, gasUrl);
     setPlayers(refreshed.players);
+    setSessions(refreshed.sessions);
     setDailyRecords(refreshed.daily_records);
     setGameDetails(refreshed.game_details);
     setRules(parseSettingsRowsToRuleConfig(refreshed.settings));
@@ -231,8 +236,12 @@ export default function App() {
   );
 
   const sessionCount = useMemo(
-    () => new Set(dailyRecords.map((r) => r.session_id)).size,
-    [dailyRecords]
+    () =>
+      new Set([
+        ...sessions.map((s) => s.session_id),
+        ...dailyRecords.map((r) => r.session_id),
+      ]).size,
+    [sessions, dailyRecords]
   );
 
   const isLockedTableLayout = view === 'scoreboard' || view === 'history';
@@ -404,6 +413,7 @@ export default function App() {
             {view === 'history' && (
               <HistoryView
                 players={players}
+                sessions={sessions}
                 dailyRecords={dailyRecords}
                 gameDetails={gameDetails}
                 currentRules={rules}

@@ -8,6 +8,7 @@ import {
   Player,
   RuleConfig,
   SessionDraft,
+  SessionRecord,
   WINDS,
 } from '../types/mahjong';
 import {
@@ -18,6 +19,7 @@ import {
 
 interface HistoryViewProps {
   players: Player[];
+  sessions: SessionRecord[];
   dailyRecords: DailyRecord[];
   gameDetails: GameDetail[];
   currentRules: RuleConfig;
@@ -34,6 +36,7 @@ interface SessionRowGroup {
 
 export const HistoryView: React.FC<HistoryViewProps> = ({
   players,
+  sessions,
   dailyRecords,
   gameDetails,
   currentRules,
@@ -43,6 +46,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const [selectedPeriod, setSelectedPeriod] = useState<string>('ALL');
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
   const { tableScale, setTableScale, tableWrapRef } = usePinchTableScale();
+
+  const sessionById = useMemo(
+    () => new Map(sessions.map((s) => [s.session_id, s])),
+    [sessions]
+  );
 
   const availableYears = useMemo(() => {
     const years = new Set<string>();
@@ -158,10 +166,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   }, [filteredDaily, filteredGames, visibleColumns]);
 
   const handleOpenSessionView = (row: SessionRowGroup) => {
+    const sessionMeta = sessionById.get(row.session_id);
     const recs = dailyRecords.filter((r) => r.session_id === row.session_id);
     const details = gameDetails.filter((g) => g.session_id === row.session_id);
     const appliedRules = parseRuleSnapshot(
-      recs[0]?.rule_snapshot,
+      sessionMeta?.rule_snapshot,
       currentRules
     );
 
@@ -174,6 +183,16 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     details.forEach((g) => idSet.add(g.player_id));
 
     const orderedIds: string[] = [];
+    const seenOrdered = new Set<string>();
+    if (sessionMeta && sessionMeta.participant_ids.length > 0) {
+      sessionMeta.participant_ids.forEach((pid) => {
+        if (pid && !seenOrdered.has(pid)) {
+          seenOrdered.add(pid);
+          orderedIds.push(pid);
+          idSet.delete(pid);
+        }
+      });
+    }
     players.forEach((p) => {
       if (idSet.has(p.player_id)) {
         orderedIds.push(p.player_id);

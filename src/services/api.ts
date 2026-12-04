@@ -5,6 +5,7 @@ import {
   InitialDataPayload,
   Player,
   SessionDraft,
+  SessionRecord,
   SettingRow,
   StorageMode,
 } from '../types/mahjong';
@@ -15,7 +16,7 @@ import {
   sanitizeRuleConfig,
 } from '../utils/mahjongCalc';
 
-export const REQUIRED_API_VERSION = '1.0';
+export const REQUIRED_API_VERSION = '1.1';
 
 const LS_GAS_URL = 'mj_gas_url';
 const LS_STORAGE_MODE = 'mj_storage_mode';
@@ -229,6 +230,51 @@ async function postGas<T>(
   return json;
 }
 
+function normalizeParticipantIds(raw: unknown): string[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        list = parsed;
+      }
+    } catch {
+      list = [];
+    }
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of list) {
+    const id = String(item ?? '').trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+function normalizeSessionRecords(raw: unknown): SessionRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const sessions: SessionRecord[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<SessionRecord>;
+    const sessionId = String(rec.session_id ?? '').trim();
+    if (!sessionId) continue;
+    sessions.push({
+      session_id: sessionId,
+      date: typeof rec.date === 'string' ? rec.date : '',
+      participant_ids: normalizeParticipantIds(rec.participant_ids),
+      rule_snapshot:
+        typeof rec.rule_snapshot === 'string' ? rec.rule_snapshot : '',
+    });
+  }
+  return sessions;
+}
+
 // Local Browser Persistence Datastore (used when Google Sheets is unavailable)
 function readLocalDb(): InitialDataPayload {
   try {
@@ -241,6 +287,7 @@ function readLocalDb(): InitialDataPayload {
           : ruleConfigToSettingsRows(DEFAULT_RULE_CONFIG);
       return {
         players: Array.isArray(parsed.players) ? parsed.players : [],
+        sessions: normalizeSessionRecords(parsed.sessions),
         daily_records: Array.isArray(parsed.daily_records)
           ? parsed.daily_records
           : [],
@@ -255,6 +302,7 @@ function readLocalDb(): InitialDataPayload {
   }
   const initial: InitialDataPayload = {
     players: [],
+    sessions: [],
     daily_records: [],
     game_details: [],
     settings: ruleConfigToSettingsRows(DEFAULT_RULE_CONFIG),
@@ -299,6 +347,7 @@ export async function fetchInitialData(
   const config = parseSettingsRowsToRuleConfig(res.settings ?? []);
   return {
     players: res.players ?? [],
+    sessions: normalizeSessionRecords(res.sessions),
     daily_records: res.daily_records ?? [],
     game_details: res.game_details ?? [],
     settings: ruleConfigToSettingsRows(config),
@@ -379,6 +428,7 @@ export async function saveSessionApi(
   gasUrl: string,
   payload: {
     session_id: string;
+    session: SessionRecord;
     daily_records: DailyRecord[];
     game_details: GameDetail[];
   }
@@ -389,11 +439,13 @@ export async function saveSessionApi(
   if (mode === 'local') {
     const db = readLocalDb();
     const exists =
+      db.sessions.some((s) => s.session_id === payload.session_id) ||
       db.daily_records.some((r) => r.session_id === payload.session_id) ||
       db.game_details.some((g) => g.session_id === payload.session_id);
     if (exists) {
       return { skipped: true };
     }
+    db.sessions.push(payload.session);
     db.daily_records.push(...filteredDaily);
     db.game_details.push(...payload.game_details);
     writeLocalDb(db);
@@ -403,6 +455,7 @@ export async function saveSessionApi(
   const res = await postGas<{ skipped?: boolean }>(gasUrl, {
     action: 'saveSession',
     session_id: payload.session_id,
+    session: payload.session,
     daily_records: filteredDaily,
     game_details: payload.game_details,
   });
@@ -414,6 +467,7 @@ export async function updateSessionApi(
   gasUrl: string,
   payload: {
     session_id: string;
+    session: SessionRecord;
     daily_records: DailyRecord[];
     game_details: GameDetail[];
   }
@@ -423,12 +477,16 @@ export async function updateSessionApi(
   );
   if (mode === 'local') {
     const db = readLocalDb();
+    db.sessions = db.sessions.filter(
+      (s) => s.session_id !== payload.session_id
+    );
     db.daily_records = db.daily_records.filter(
       (r) => r.session_id !== payload.session_id
     );
     db.game_details = db.game_details.filter(
       (g) => g.session_id !== payload.session_id
     );
+    db.sessions.push(payload.session);
     db.daily_records.push(...filteredDaily);
     db.game_details.push(...payload.game_details);
     writeLocalDb(db);
@@ -438,6 +496,7 @@ export async function updateSessionApi(
   await postGas(gasUrl, {
     action: 'updateSession',
     session_id: payload.session_id,
+    session: payload.session,
     daily_records: filteredDaily,
     game_details: payload.game_details,
   });
@@ -450,6 +509,7 @@ export async function deleteSessionApi(
 ): Promise<void> {
   if (mode === 'local') {
     const db = readLocalDb();
+    db.sessions = db.sessions.filter((s) => s.session_id !== sessionId);
     db.daily_records = db.daily_records.filter(
       (r) => r.session_id !== sessionId
     );

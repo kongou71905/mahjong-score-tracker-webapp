@@ -24,15 +24,16 @@ Googleスプレッドシートを新規作成するための手順書です。
 
 
 ------------------------------------------------------------------------
-2. シート（タブ）の作成（計4シート）
+2. シート（タブ）の作成（計5シート）
 ------------------------------------------------------------------------
-画面下部のシートタブを、以下の4つ（大文字・小文字を正確に一致）に
-設定します。初期状態の「シート1」の名前を変更し、残り3つを追加してください。
+画面下部のシートタブを、以下の5つ（大文字・小文字を正確に一致）に
+設定します。初期状態の「シート1」の名前を変更し、残り4つを追加してください。
 
   1) Players
-  2) DailyRecords
-  3) GameDetails
-  4) Settings
+  2) Sessions
+  3) DailyRecords
+  4) GameDetails
+  5) Settings
 
 ※シート名に前後の空白や全角文字が混入しないようご注意ください。
 
@@ -59,7 +60,22 @@ player_id	name	is_active	created_at
     メニュー「表示形式」＞「数字」＞「書式なしテキスト」に設定してください。
 
 
-■ 3-2.「DailyRecords」シート（A1〜I1：9列）
+■ 3-2.「Sessions」シート（A1〜D1：4列）
+  A1: session_id
+  B1: date
+  C1: participant_ids
+  D1: rule_snapshot
+
+  【A1に貼り付け用（タブ区切り）】
+session_id	date	participant_ids	rule_snapshot
+
+  【推奨書式設定】
+  ・A列（session_id）、B列（date）、C列（participant_ids）、D列（rule_snapshot）
+    を選択し、メニュー「表示形式」＞「数字」＞「書式なしテキスト」に設定してください。
+    （日付セルの自動変換・タイムゾーンずれ・JSON文字列の誤変換防止のため重要です）
+
+
+■ 3-3.「DailyRecords」シート（A1〜H1：8列）
   A1: session_id
   B1: date
   C1: player_id
@@ -68,18 +84,17 @@ player_id	name	is_active	created_at
   F1: chip_diff
   G1: chip_point
   H1: total_point
-  I1: rule_snapshot
 
   【A1に貼り付け用（タブ区切り）】
-session_id	date	player_id	player_name	game_count	chip_diff	chip_point	total_point	rule_snapshot
+session_id	date	player_id	player_name	game_count	chip_diff	chip_point	total_point
 
   【推奨書式設定】
-  ・B列（date）および I列（rule_snapshot）を選択し、
+  ・B列（date）を選択し、
     メニュー「表示形式」＞「数字」＞「書式なしテキスト」に設定してください。
     （日付セルの自動変換・タイムゾーンずれ防止のため重要です）
 
 
-■ 3-3.「GameDetails」シート（A1〜L1：12列）
+■ 3-4.「GameDetails」シート（A1〜L1：12列）
   A1: session_id
   B1: date
   C1: game_number
@@ -101,7 +116,7 @@ session_id	date	game_number	player_id	player_name	wind	raw_score	rank	is_tobi	to
     メニュー「表示形式」＞「数字」＞「書式なしテキスト」に設定してください。
 
 
-■ 3-4.「Settings」シート（A1〜C1：3列）
+■ 3-5.「Settings」シート（A1〜C1：3列）
   A1: setting_key
   B1: setting_value
   C1: updated_at
@@ -159,10 +174,10 @@ settlement_rate	50	2026/11/23 00:00:00
 ------------------------------------------------------------------------
 5. 作成後の最終チェックリスト
 ------------------------------------------------------------------------
-[ ] シートタブが「Players」「DailyRecords」「GameDetails」「Settings」
-    の4つだけになっていること（不要な「シート1」等は削除済み）。
+[ ] シートタブが「Players」「Sessions」「DailyRecords」「GameDetails」「Settings」
+    の5つだけになっていること（不要な「シート1」等は削除済み）。
 [ ] 各シート1行目の列名が、文字数・スペル・小文字まで完全に一致していること。
-[ ] 「Players」「DailyRecords」「GameDetails」の2行目以降は空であること。
+[ ] 「Players」「Sessions」「DailyRecords」「GameDetails」の2行目以降は空であること。
 [ ] 「Settings」の2〜13行目に12個のキーが漏れなく入っていること。
 [ ] 「Settings」の B5セル（uma_pattern の値）が日付表示にならず、
     文字列「10-20」のまま表示されていること。

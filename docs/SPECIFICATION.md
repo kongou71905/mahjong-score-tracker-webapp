@@ -44,7 +44,7 @@
 - **バックエンド / データベース**
   - **Google スプレッドシート** ＋ **Google Apps Script (GAS)**
   - 開発者が用意する「**GASコード入りの完成済みテンプレートスプレッドシート**（末尾 `/copy` リンクで配布）」を利用者（またはグループ幹事）が自身のGoogleドライブへコピーし、Webアプリとしてデプロイして使用する。
-  - テンプレート側に4つのシートおよび見出し行（`Settings` シートの初期値12行を含む）をあらかじめ定義しておくため、GAS側での初回シート自動生成処理は行わない。
+  - テンプレート側に5つのシートおよび見出し行（`Settings` シートの初期値12行を含む）をあらかじめ定義しておくため、GAS側での初回シート自動生成処理は行わない。
 
 ### 1.3 機能要件一覧
 
@@ -253,7 +253,7 @@ flowchart LR
   - Safariの「ホーム画面に追加」用メタタグを設定し、アドレスバーなしで表示領域を最大化できるようにする。
 - **トップビュー**
   - 「成績入力」および各設定・過去データメニューを配置する。
-  - 画面下部にアプリバージョンを `ver.0.0.0` 形式（例：`ver.0.1.0`）で表示する。バージョン番号は `package.json` の `version` にてセマンティックバージョニング方式（`MAJOR.MINOR.PATCH`）で管理し、初期構築中はメジャーバージョンを `0`（`0.x.x`）とする。
+  - 画面下部にアプリバージョンを `ver.0.0.0` 形式（例：`ver.1.0.0`）で表示する。バージョン番号は `package.json` の `version` にてセマンティックバージョニング方式（`MAJOR.MINOR.PATCH`）で管理する（初期リリース版：`1.0.0`）。
 - **接続設定ビュー**
   - GAS WebアプリURL（例: `https://script.google.com/macros/s/.../exec`）の入力欄を配置する。
   - URL形式のリアルタイム検証および「接続テスト」ボタンを配置し、疎通およびAPIバージョンを確認した上で「保存して開始」で保存できるようにする。「保存して開始」押下時はリロードなしでアドレスバーへ `?gasUrl=...` を自動付与する。
@@ -292,7 +292,7 @@ flowchart LR
 
 ### 3.1 Google スプレッドシート データベース設計
 
-テンプレートとなるスプレッドシートにあらかじめ以下の4つのシート（テーブル）および1行目のカラム見出し（`Settings` シートは初期値12行を含む）を作成しておく。
+テンプレートとなるスプレッドシートにあらかじめ以下の5つのシート（テーブル）および1行目のカラム見出し（`Settings` シートは初期値12行を含む）を作成しておく。
 
 #### ① `Players` シート（対局者マスタ）
 
@@ -303,7 +303,18 @@ flowchart LR
 | `is_active` | Boolean | 有効フラグ（削除時は `FALSE` にし、過去データの表示名は維持する） |
 | `created_at` | DateTime | 登録日時 |
 
-#### ② `DailyRecords` シート（日別最終成績・分析用）
+#### ② `Sessions` シート（対局セッション管理）
+
+※対局開始時の参加対局者名簿（`participant_ids`）および適用ルール（`rule_snapshot`）をセッション単位で保持する。0戦かつチップ0の参加者が `DailyRecords` から除外されても、過去データ再オープン時には本シートから元の参加者全員を復元する。
+
+| カラム名 | 型 | 説明 |
+| :--- | :--- | :--- |
+| `session_id` | String | 対局日セッションID（UUID等） |
+| `date` | String | 対局日（`YYYY/MM/DD` 形式の文字列として保存） |
+| `participant_ids` | String | 対局開始時に選択された参加対局者ID配列のJSON文字列（例: `["P001","P002","P003","P004","P005"]`） |
+| `rule_snapshot` | String | 当日適用したルール設定のJSONスナップショット（過去データ閲覧・編集時のルール再現用） |
+
+#### ③ `DailyRecords` シート（日別最終成績・分析用）
 
 ※同日に複数回セッションを終了した場合は、`session_id` ごとに別セッションとして記録する。また、`game_count = 0` かつ `chip_diff = 0` の対局者は保存対象から除外する。
 
@@ -317,13 +328,12 @@ flowchart LR
 | `chip_diff` | Number | チップ増減枚数（不採用時は `0`） |
 | `chip_point` | Number | チップポイント（`chip_diff × チップ係数`、不採用時は `0`） |
 | `total_point` | Number | 当日最終成績（試合合計 ＋ チップポイント） |
-| `rule_snapshot` | String | 当日適用したルール設定のJSONスナップショット（過去データ閲覧・編集時のルール再現用） |
 
-#### ③ `GameDetails` シート（試合別詳細ログ）
+#### ④ `GameDetails` シート（試合別詳細ログ）
 
 | カラム名 | 型 | 説明 |
 | :--- | :--- | :--- |
-| `session_id` | String | `DailyRecords` と紐づくセッションID |
+| `session_id` | String | `Sessions` / `DailyRecords` と紐づくセッションID |
 | `date` | String | 対局日（`YYYY/MM/DD` 形式の文字列として保存） |
 | `game_number` | Number | 試合番号（1, 2, 3...） |
 | `player_id` | String | 対局者ID |
@@ -336,7 +346,7 @@ flowchart LR
 | `is_yakitori` | Boolean | 焼き鳥フラグ（不採用時は `FALSE`） |
 | `final_point` | Number | 試合最終ポイント |
 
-#### ④ `Settings` シート（ルール・アプリ設定マスタ）
+#### ⑤ `Settings` シート（ルール・アプリ設定マスタ）
 
 Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応できる構成とする。テンプレートには初期値12行を入れておくが、万が一空・一部キー欠損・または固定パターン外／不正値が入っている場合はアプリ側でデフォルト値をフォールバック適用する。
 
@@ -374,7 +384,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
 - **アクセス制御方針**
   - 初期リリースでは限定メンバー間での利用を前提とし、パスコード認証は設けない（公開URLを知っているメンバーのみが利用する運用とし、共有URLを外部の公開場へ掲載しないことで安全性を担保する）。
 - **APIバージョン互換性チェック**
-  - レスポンスJSONに `apiVersion`（例: `"1.0"`）を含め、フロントエンド側でアプリが要求するバージョンとの互換性を確認する。
+  - レスポンスJSONに `apiVersion`（例: `"1.1"`）を含め、フロントエンド側でアプリが要求するバージョンとの互換性を確認する。
   - 不整合時はGASコード更新を促す案内を表示する。
 - **排他制御・重複ガード**
   - 書き込み系APIでは GAS の `LockService.getScriptLock()` を使用し、同時実行や二重送信によるデータ破損を防ぐ。
@@ -387,7 +397,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
     ```json
     {
       "status": "error",
-      "apiVersion": "1.0",
+      "apiVersion": "1.1",
       "message": "エラー内容の説明"
     }
     ```
@@ -402,10 +412,10 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0"
+        "apiVersion": "1.1"
       }
       ```
-  - **`getInitialData`**（`Players`、`DailyRecords`、`GameDetails`、`Settings` を一括取得 ※`Settings` 欠損時はデフォルト値で補完）
+  - **`getInitialData`**（`Players`、`Sessions`、`DailyRecords`、`GameDetails`、`Settings` を一括取得 ※`Settings` 欠損時はデフォルト値で補完）
     - Request:
       ```json
       {
@@ -416,13 +426,21 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0",
+        "apiVersion": "1.1",
         "players": [
           {
             "player_id": "P001",
             "name": "Aさん",
             "is_active": true,
             "created_at": "2026/11/16 20:00:00"
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "550e8400-e29b-41d4-a716-446655440000",
+            "date": "2026/11/16",
+            "participant_ids": ["P001", "P002", "P003", "P004", "P005"],
+            "rule_snapshot": "{\"game_type\":\"hanchan\",\"starting_points\":\"25000\",\"return_points\":\"30000\",\"uma_pattern\":\"10-20\",\"use_tobi\":\"true\",\"tobi_busted_point\":\"-5\",\"tobi_flyer_point\":\"5\",\"use_yakitori\":\"true\",\"use_chip\":\"true\",\"chip_rate\":\"2\",\"use_settlement\":\"true\",\"settlement_rate\":\"50\"}"
           }
         ],
         "daily_records": [
@@ -434,8 +452,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
             "game_count": 3,
             "chip_diff": 2,
             "chip_point": 4,
-            "total_point": 48,
-            "rule_snapshot": "{\"game_type\":\"hanchan\",\"starting_points\":\"25000\",\"return_points\":\"30000\",\"uma_pattern\":\"10-20\",\"use_tobi\":\"true\",\"tobi_busted_point\":\"-5\",\"tobi_flyer_point\":\"5\",\"use_yakitori\":\"true\",\"use_chip\":\"true\",\"chip_rate\":\"2\",\"use_settlement\":\"true\",\"settlement_rate\":\"50\"}"
+            "total_point": 48
           }
         ],
         "game_details": [
@@ -488,7 +505,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0",
+        "apiVersion": "1.1",
         "settings": [
           {
             "setting_key": "game_type",
@@ -514,7 +531,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0",
+        "apiVersion": "1.1",
         "players": [
           {
             "player_id": "P001",
@@ -537,12 +554,18 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
         ]
       }
       ```
-  - **`saveSession`**（新規対局終了時の一括追記 ※同一 `session_id` 存在時はスキップ、`game_count = 0` かつ `chip_diff = 0` の対局者は `DailyRecords` へ保存しない）
+  - **`saveSession`**（新規対局終了時の一括追記 ※同一 `session_id` 存在時はスキップ、`Sessions` へ全参加者を記録し、`game_count = 0` かつ `chip_diff = 0` の対局者は `DailyRecords` へ保存しない）
     - Request:
       ```json
       {
         "action": "saveSession",
         "session_id": "550e8400-e29b-41d4-a716-446655440000",
+        "session": {
+          "session_id": "550e8400-e29b-41d4-a716-446655440000",
+          "date": "2026/11/16",
+          "participant_ids": ["P001", "P002", "P003", "P004", "P005"],
+          "rule_snapshot": "{\"game_type\":\"hanchan\",\"starting_points\":\"25000\",\"return_points\":\"30000\",\"uma_pattern\":\"10-20\",\"use_tobi\":\"true\",\"tobi_busted_point\":\"-5\",\"tobi_flyer_point\":\"5\",\"use_yakitori\":\"true\",\"use_chip\":\"true\",\"chip_rate\":\"2\",\"use_settlement\":\"true\",\"settlement_rate\":\"50\"}"
+        },
         "daily_records": [
           {
             "session_id": "550e8400-e29b-41d4-a716-446655440000",
@@ -552,8 +575,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
             "game_count": 3,
             "chip_diff": 2,
             "chip_point": 4,
-            "total_point": 48,
-            "rule_snapshot": "{\"game_type\":\"hanchan\",\"starting_points\":\"25000\",\"return_points\":\"30000\",\"uma_pattern\":\"10-20\",\"use_tobi\":\"true\",\"tobi_busted_point\":\"-5\",\"tobi_flyer_point\":\"5\",\"use_yakitori\":\"true\",\"use_chip\":\"true\",\"chip_rate\":\"2\",\"use_settlement\":\"true\",\"settlement_rate\":\"50\"}"
+            "total_point": 48
           }
         ],
         "game_details": [
@@ -578,7 +600,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0",
+        "apiVersion": "1.1",
         "skipped": false
       }
       ```
@@ -588,10 +610,10 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0"
+        "apiVersion": "1.1"
       }
       ```
-  - **`deleteSession`**（指定 `session_id` に該当する `DailyRecords` と `GameDetails` の行を削除）
+  - **`deleteSession`**（指定 `session_id` に該当する `Sessions`・`DailyRecords`・`GameDetails` の行を削除）
     - Request:
       ```json
       {
@@ -603,7 +625,7 @@ Key-Value形式で保持し、将来の設定項目追加にも柔軟に対応�
       ```json
       {
         "status": "ok",
-        "apiVersion": "1.0"
+        "apiVersion": "1.1"
       }
       ```
 

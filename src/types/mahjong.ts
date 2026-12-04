@@ -17,6 +17,13 @@ export interface Player {
   created_at: string;
 }
 
+export interface SessionRecord {
+  session_id: string;
+  date: string; // YYYY/MM/DD
+  participant_ids: string[];
+  rule_snapshot: string;
+}
+
 export interface DailyRecord {
   session_id: string;
   date: string; // YYYY/MM/DD
@@ -26,7 +33,6 @@ export interface DailyRecord {
   chip_diff: number;
   chip_point: number;
   total_point: number;
-  rule_snapshot: string;
 }
 
 export interface GameDetail {
@@ -82,6 +88,7 @@ export interface SessionDraft {
 
 export interface InitialDataPayload {
   players: Player[];
+  sessions: SessionRecord[];
   daily_records: DailyRecord[];
   game_details: GameDetail[];
   settings: SettingRow[];
